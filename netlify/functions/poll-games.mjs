@@ -6,21 +6,31 @@ import { appendRows, store } from '../lib/store.mjs';
 const LEGACY_STATS_URL = 'http://169.58.190.133:3000/api/stats';
 const LEGACY_MAX_ATTEMPTS = 3;
 
-async function fetchServerCount(placeId) {
-  let count = 0;
+// Public servers only: reserved/private servers (e.g. TeleportService:ReserveServer) are not listed by Roblox
+async function fetchServerStats(placeId) {
+  let servers = 0;
+  let playing = 0;
   let cursor = '';
   for (let page = 0; page < 10; page++) {
     const url = `https://games.roblox.com/v1/games/${placeId}/servers/Public?sortOrder=Asc&limit=100${cursor ? `&cursor=${cursor}` : ''}`;
-    const res = await fetch(url);
+    let res = await fetch(url);
+    if (res.status === 429) { // the server list rate-limits hard; one retry usually gets through
+      await new Promise(r => setTimeout(r, 2000 + Math.random() * 2000));
+      res = await fetch(url);
+    }
+    if (!res.ok) throw new Error(`servers ${placeId}: HTTP ${res.status}`);
     const json = await res.json();
-    count += (json.data || []).length;
+    for (const s of json.data || []) {
+      servers++;
+      playing += s.playing || 0;
+    }
     if (!json.nextPageCursor) break;
     cursor = json.nextPageCursor;
   }
-  return count;
+  return { servers, playing };
 }
 
-async function fetchStats(universeId) {
+async function fetchStats({ universeId, places }) {
   const [gameRes, votesRes, favRes] = await Promise.all([
     fetch(`https://games.roblox.com/v1/games?universeIds=${universeId}`),
     fetch(`https://games.roblox.com/v1/games/votes?universeIds=${universeId}`),
@@ -30,9 +40,8 @@ async function fetchStats(universeId) {
   const game = (await gameRes.json()).data[0];
   const votes = (await votesRes.json()).data[0];
   const favorites = (await favRes.json()).favoritesCount;
-  const servers = await fetchServerCount(game.rootPlaceId).catch(() => 0);
 
-  return {
+  const row = {
     timestamp: new Date().toISOString(),
     universeId,
     playing: game.playing,
@@ -40,8 +49,21 @@ async function fetchStats(universeId) {
     upVotes: votes.upVotes,
     downVotes: votes.downVotes,
     favorites,
-    servers
+    servers: 0
   };
+
+  if (places) {
+    // { <placeId>: { servers, playing } }, null where the server list could not be fetched
+    row.places = {};
+    for (const { id } of places) {
+      row.places[id] = await fetchServerStats(id).catch(err => { console.error(err.message); return null; });
+      row.servers += row.places[id]?.servers ?? 0;
+    }
+  } else {
+    row.servers = await fetchServerStats(game.rootPlaceId).then(s => s.servers).catch(() => 0);
+  }
+
+  return row;
 }
 
 async function importLegacyHistory() {
@@ -66,7 +88,7 @@ async function importLegacyHistory() {
 export default async () => {
   await importLegacyHistory();
 
-  const results = await Promise.allSettled(GAMES.map(g => fetchStats(g.universeId)));
+  const results = await Promise.allSettled(GAMES.map(fetchStats));
   const rows = [];
   results.forEach((r, i) => {
     if (r.status === 'fulfilled') rows.push(r.value);

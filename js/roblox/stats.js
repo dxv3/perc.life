@@ -27,6 +27,7 @@
         { label: "Active Servers", key: "servers", accent: "#ffd166" },
         { label: "Avg Players/Server", key: "__avgPerServer", accent: "#06d6a0" }
     ];
+    const PLACE_ACCENTS = ["#7dd3fc", "#f4a261", "#b5e48c", "#e0aaff"];
     const chartDefs = [
         { title: "Live Players", key: "playing", color: "#a0c4ff" },
         { title: "Visits", key: "visits", color: "#c4b5fd" },
@@ -164,7 +165,7 @@
                 </div>`;
             }
             if (m.key === "__avgPerServer") {
-                const avg = latest.servers > 0 ? (latest.playing / latest.servers).toFixed(1) : "N/A";
+                const avg = latest.servers > 0 ? (publicPlaying(latest) / latest.servers).toFixed(1) : "N/A";
                 return `<div class="stat">
                     <div class="label"><span class="dot" style="background:${m.accent}"></span>${m.label}</div>
                     <div class="value">${avg}</div>
@@ -176,7 +177,34 @@
                 <div class="value">${fmt(latest[m.key])}</div>
                 <div class="delta ${d.cls}">${d.text}</div>
             </div>`;
-        }).join("");
+        }).join("") + placeTiles(latest);
+    }
+
+    // players in listed public servers; games tracked per place also have players in reserved/private servers
+    function publicPlaying(r) {
+        if (!r.places) return r.playing;
+        return Object.values(r.places).reduce((sum, p) => sum + (p ? p.playing : 0), 0);
+    }
+
+    // games with `places` in netlify/lib/games.mjs: players per place, plus whoever is in unlisted servers
+    function placeTiles(latest) {
+        if (!activeGame.places || !latest.places) return "";
+        const tile = (label, accent, value, sub) => `<div class="stat">
+            <div class="label"><span class="dot" style="background:${accent}"></span>${label}</div>
+            <div class="value">${value}</div>
+            <div class="delta flat">${sub}</div>
+        </div>`;
+        const stats = activeGame.places.map(p => latest.places[p.id]);
+        const tiles = activeGame.places.map((p, i) => {
+            const s = stats[i];
+            return tile(p.label + " Players", PLACE_ACCENTS[i % PLACE_ACCENTS.length],
+                s ? fmt(s.playing) : "—",
+                s ? s.servers + " public server" + (s.servers === 1 ? "" : "s") : "fetch failed");
+        });
+        tiles.push(tile("Reserved / Private", "#888888",
+            stats.every(Boolean) ? fmt(Math.max(0, latest.playing - publicPlaying(latest))) : "—",
+            "not in public servers"));
+        return tiles.join("");
     }
 
     function renderCharts(data) {
