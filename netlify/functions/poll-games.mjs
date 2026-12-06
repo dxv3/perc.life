@@ -6,18 +6,16 @@ import { appendRows, store } from '../lib/store.mjs';
 const LEGACY_STATS_URL = 'http://169.58.190.133:3000/api/stats';
 const LEGACY_MAX_ATTEMPTS = 3;
 
-// Public servers only: reserved/private servers (e.g. TeleportService:ReserveServer) are not listed by Roblox
+// Public servers only: reserved/private servers (e.g. TeleportService:ReserveServer) are not listed by Roblox.
+// Rate limit: 3 server-list requests per IP per 60s (x-ratelimit-limit: 3;w=60), so one poll can make 3 at most;
+// see the budget note in netlify/lib/games.mjs.
 async function fetchServerStats(placeId) {
   let servers = 0;
   let playing = 0;
   let cursor = '';
   for (let page = 0; page < 10; page++) {
     const url = `https://games.roblox.com/v1/games/${placeId}/servers/Public?sortOrder=Asc&limit=100${cursor ? `&cursor=${cursor}` : ''}`;
-    let res = await fetch(url);
-    if (res.status === 429) { // the server list rate-limits hard; one retry usually gets through
-      await new Promise(r => setTimeout(r, 2000 + Math.random() * 2000));
-      res = await fetch(url);
-    }
+    const res = await fetch(url);
     if (!res.ok) throw new Error(`servers ${placeId}: HTTP ${res.status}`);
     const json = await res.json();
     for (const s of json.data || []) {

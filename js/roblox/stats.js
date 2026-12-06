@@ -201,9 +201,11 @@
                 s ? fmt(s.playing) : "—",
                 s ? s.servers + " public server" + (s.servers === 1 ? "" : "s") : "fetch failed");
         });
-        tiles.push(tile("Reserved / Private", "#888888",
+        const reserved = activeGame.reservedLabel;
+        tiles.push(tile(reserved ? reserved + " Players" : "Reserved / Private",
+            reserved ? PLACE_ACCENTS[activeGame.places.length % PLACE_ACCENTS.length] : "#888888",
             stats.every(Boolean) ? fmt(Math.max(0, latest.playing - publicPlaying(latest))) : "—",
-            "not in public servers"));
+            reserved ? "in reserved servers" : "not in public servers"));
         return tiles.join("");
     }
 
